@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Odak Saati</title>
+
+<style>
+body {
+  margin:0;
+  height:100vh;
+  background:#eef2f6;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  font-family:Arial,sans-serif;
+}
+
+svg {
+  width:360px;
+  height:360px;
+  user-select:none;
+  touch-action:none;
+}
+
+#timeText {
+  font-size:36px;
+  font-weight:bold;
+  fill:#000;
+}
+
+.buttons {
+  margin-top:18px;
+  display:flex;
+  gap:14px;
+}
+
+button {
+  padding:12px 26px;
+  font-size:16px;
+  border:none;
+  border-radius:22px;
+  cursor:pointer;
+}
+
+#startBtn { background:#3b6cff; color:#fff; }
+#stopBtn { background:#e14b4b; color:#fff; }
+
+.hidden {
+  width:0;
+  height:0;
+  overflow:hidden;
+}
+</style>
+</head>
+
+<body>
+
+<svg id="clockSvg" viewBox="0 0 360 360">
+  <circle cx="180" cy="180" r="150" fill="#f8f9fb" stroke="#ddd" stroke-width="14"/>
+  <g id="marks"></g>
+  <path id="slice" fill="rgba(80,130,255,0.25)"></path>
+  <path id="arc" fill="none" stroke="#3b6cff" stroke-width="14" stroke-linecap="round"/>
+  <line id="hand" x1="180" y1="180" x2="180" y2="30"
+        stroke="#1f2a44" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="180" cy="180" r="6" fill="#1f2a44"/>
+  <text id="timeText" x="180" y="200" text-anchor="middle">05:00</text>
+</svg>
+
+<div class="buttons">
+  <button id="startBtn">Başlat</button>
+  <button id="stopBtn">Bitir</button>
+</div>
+
+<!-- YouTube Bitiş Sesi (gizli) -->
+<div class="hidden">
+  <div id="endPlayer"></div>
+</div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+
+<script>
+/* =======================
+   YOUTUBE BİTİŞ SESİ
+======================= */
+let endYT;
+
+function onYouTubeIframeAPIReady(){
+  endYT = new YT.Player("endPlayer", {
+    videoId: "Hsq1QGZ4b7A",
+    playerVars: { controls: 0 }
+  });
+}
+
+function playEndSound(){
+  if(!endYT) return;
+  endYT.seekTo(0);
+  endYT.playVideo();
+  setTimeout(() => {
+    endYT.pauseVideo();
+  }, 9000); // ⏱ 9 saniye
+}
+
+/* =======================
+   SAAT
+======================= */
+const svg = document.getElementById("clockSvg");
+const arc = document.getElementById("arc");
+const slice = document.getElementById("slice");
+const hand = document.getElementById("hand");
+const timeText = document.getElementById("timeText");
+const marks = document.getElementById("marks");
+
+let selectedMinutes = 5;
+let totalSeconds = selectedMinutes * 60;
+let remaining = totalSeconds;
+let running = false;
+let dragging = false;
+let timer;
+
+/* Dakika çizgileri */
+for(let i=0;i<60;i+=5){
+  const a=i/60*2*Math.PI-Math.PI/2;
+  const l=document.createElementNS("http://www.w3.org/2000/svg","line");
+  l.setAttribute("x1",180+Math.cos(a)*130);
+  l.setAttribute("y1",180+Math.sin(a)*130);
+  l.setAttribute("x2",180+Math.cos(a)*150);
+  l.setAttribute("y2",180+Math.sin(a)*150);
+  l.setAttribute("stroke","#000");
+  l.setAttribute("stroke-width","3");
+  marks.appendChild(l);
+}
+
+function polar(r,a){
+  return {x:180+r*Math.cos(a), y:180+r*Math.sin(a)};
+}
+
+function draw(angle){
+  const start=-Math.PI/2;
+  const end=start+angle;
+  const large=angle>Math.PI?1:0;
+
+  const s=polar(140,start);
+  const e=polar(140,end);
+
+  arc.setAttribute("d",
+    `M ${s.x} ${s.y} A 140 140 0 ${large} 1 ${e.x} ${e.y}`);
+  slice.setAttribute("d",
+    `M 180 180 L ${s.x} ${s.y} A 140 140 0 ${large} 1 ${e.x} ${e.y} Z`);
+
+  const h=polar(150,end);
+  hand.setAttribute("x2",h.x);
+  hand.setAttribute("y2",h.y);
+}
+
+function updateText(sec){
+  timeText.textContent =
+    String(Math.floor(sec/60)).padStart(2,"0")+":"+
+    String(sec%60).padStart(2,"0");
+}
+
+/* Ayarlama */
+svg.addEventListener("pointerdown",e=>{
+  if(running) return;
+  dragging=true;
+  setFromEvent(e);
+});
+svg.addEventListener("pointermove",e=>{
+  if(dragging&&!running) setFromEvent(e);
+});
+svg.addEventListener("pointerup",()=>dragging=false);
+svg.addEventListener("pointerleave",()=>dragging=false);
+
+function setFromEvent(e){
+  const r=svg.getBoundingClientRect();
+  const x=((e.clientX-r.left)/r.width)*360;
+  const y=((e.clientY-r.top)/r.height)*360;
+  let a=Math.atan2(y-180,x-180)+Math.PI/2;
+  if(a<0) a+=2*Math.PI;
+
+  selectedMinutes=Math.max(1,Math.round(a/(2*Math.PI)*60));
+  totalSeconds=selectedMinutes*60;
+  remaining=totalSeconds;
+
+  draw(a);
+  updateText(remaining);
+}
+
+/* Başlat */
+document.getElementById("startBtn").onclick=()=>{
+  if(running) return;
+  running=true;
+
+  timer=setInterval(()=>{
+    remaining--;
+    const ratio=remaining/totalSeconds;
+    draw(ratio*(selectedMinutes/60)*2*Math.PI);
+    updateText(remaining);
+
+    if(remaining<=0){
+      clearInterval(timer);
+      running=false;
+      playEndSound(); // 🎵 YouTube bitiş sesi
+    }
+  },1000);
+};
+
+/* Bitir */
+document.getElementById("stopBtn").onclick=()=>{
+  clearInterval(timer);
+  running=false;
+};
+
+/* başlangıç */
+draw((selectedMinutes/60)*2*Math.PI);
+updateText(remaining);
+</script>
+
+</body>
+</html>
